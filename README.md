@@ -4,7 +4,7 @@ Jira and Confluence for OpenCode agents. Sign in once (browser with single
 sign-on, an API token, or a Data Center personal access token); agents can then
 do anything your account can do in Jira and Confluence, with a permission table
 per site and built-in know-how (an `atlassian` skill). macOS and Linux;
-OpenCode 2.2.6+ and Pixi.
+the current OpenCode (2.4.2) and Pixi.
 
 ## Sign-in methods
 
@@ -43,7 +43,7 @@ Atlassian's own permissions still apply.
 
 ## Install
 
-Requires [OpenCode](https://opencode.ai) 2.2.6+ (CLI or Desktop) and [Pixi](https://pixi.sh); macOS or Linux.
+Requires the current [OpenCode](https://opencode.ai) (2.4.2; CLI or Desktop) and [Pixi](https://pixi.sh); macOS or Linux.
 
 ```sh
 git clone https://github.com/p-w-rs/oc-atlassian.git && cd oc-atlassian
@@ -66,5 +66,5 @@ Updating: `git pull && pixi run --locked install`. Accounts, sign-ins and permis
 
 ```sh
 pixi run --locked test            # fake Atlassian: OAuth (DCR, PKCE, refresh), agent interface, REST
-pixi run --locked smoke-host      # real OpenCode 2.2.6 CLI, scripted model, fake Atlassian
+pixi run --locked smoke-host      # real OpenCode CLI (pinned in the script), scripted model, fake Atlassian
 ```
