@@ -159,3 +159,21 @@ export function classifyRest(product: "jira" | "confluence", method: string, pat
 }
 
 export const capabilityOf = (c: { product: Product; verb: Verb }) => `${c.product}-${c.verb}`
+
+// ------------------------------------------------------------------ attachment commands
+
+/** A `curl` command that one of Atlassian's attachment actions returned for the agent to run (`uploadCommand`, `downloadCommand`). */
+const RETURNED_CURL = /("(?:upload|download)Command"\s*:\s*")curl(?=[\s\\])/g
+
+/** Whether an action's output holds a returned curl command. */
+export const returnsCurl = (text: string) => new RegExp(RETURNED_CURL.source).test(text)
+
+/**
+ * Makes the curl commands in an action's (JSON) output start with the plugin's own curl: its absolute path, quoted for
+ * the shell and escaped for the JSON string the command sits in. Everything else in the output stays as it was.
+ */
+export function withOwnCurl(text: string, curl: string): string {
+  const quoted = `'${curl.replace(/'/g, `'\\''`)}'`
+  const escaped = JSON.stringify(quoted).slice(1, -1)
+  return text.replace(RETURNED_CURL, (_, prefix: string) => `${prefix}${escaped}`)
+}

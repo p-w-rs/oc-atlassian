@@ -46,11 +46,11 @@ Atlassian's own permissions still apply.
 Requires the current [OpenCode](https://opencode.ai) (2.4.2; CLI or Desktop) and [Pixi](https://pixi.sh); macOS or Linux.
 
 ```sh
-git clone https://github.com/p-w-rs/oc-atlassian.git && cd oc-atlassian
-pixi run --locked install          # runs the tests, then installs a verified snapshot into your OpenCode config
+pixi exec git clone https://github.com/p-w-rs/oc-atlassian.git && cd oc-atlassian   # git from conda-forge
+pixi run --locked install          # runs the tests, sets up its own tools, then installs a verified snapshot
 ```
 
-Restart OpenCode (or `/reload`). Then open **Settings → Atlassian** (or `/atlassian` in a session) and add an account, or from a terminal: `pixi run signin work --site acme.atlassian.net`.
+OpenCode picks up the change by itself (or use `/reload`). Then open **Settings → Atlassian** (or `/atlassian` in a session) and add an account, or from a terminal: `pixi run signin work --site acme.atlassian.net`.
 Agents can also set things up for you when you ask.
 
 ```sh
@@ -59,8 +59,14 @@ pixi run --locked rollback         # back to the previous snapshot
 pixi run --locked uninstall        # removes only this plugin's entry; your data stays
 ```
 
-Updating: `git pull && pixi run --locked install`. Accounts, sign-ins and permissions live in
+Updating: `pixi exec git pull && pixi run --locked install`. Accounts, sign-ins and permissions live in
 `~/.local/share/oc-atlassian` and survive updates; move them between computers with **Export** / **Import** in the view.
+
+Its own tools: Atlassian's attachment actions return a `curl` command for the agent to run. The plugin brings its own
+`curl` (conda-forge, installed with Pixi into `~/.local/share/oc-atlassian/tools`, about 80 MB, once per version) and
+puts its absolute path into those commands, so attachments work on computers without curl. The installer sets it up,
+and the plugin repairs it when OpenCode loads it; older versions are removed automatically. Nothing is installed
+system-wide.
 
 ## Development
 

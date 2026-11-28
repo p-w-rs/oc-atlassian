@@ -1,7 +1,9 @@
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { HttpStatusError, McpClient, PolicyStore, Redactor, refreshGrant, SecretRequests, Serial, startBrowserSignIn, Vault, type BrowserSignIn, type Grant, type McpToolInfo as ToolInfo, type OAuthClient, type PermissionBridge } from "oc-secure-kit"
 import { ACCESS, API_TOKEN, DEFAULT_MCP, isCloud, OAUTH, REFRESH, SCOPE_PATTERN, secretSlots, type Account, type Discovery } from "./model.js"
 import { AccountStore } from "./store.js"
+import { ToolEnv } from "./toolenv.js"
 
 export const PLUGIN_ID = "oc-atlassian"
 
@@ -26,6 +28,8 @@ export class AtlassianService {
   #mcp = new Map<string, McpClient>()
   #catalog = new Map<string, Catalog>()
   #refreshing = new Map<string, Serial>()
+  /** The plugin's own curl, for the commands Atlassian's attachment actions return. */
+  readonly tools: ToolEnv
 
   private constructor(
     readonly dir: string,
@@ -34,11 +38,14 @@ export class AtlassianService {
     readonly policy: PolicyStore,
     readonly requests: SecretRequests,
     readonly mcpUrl: string,
-  ) {}
+    toolsDir?: string,
+  ) {
+    this.tools = new ToolEnv({ plugin: PLUGIN_ID, manifestDir: fileURLToPath(new URL("../tools/", import.meta.url)), dir: toolsDir ?? join(dir, "tools") })
+  }
 
-  static async open(dir: string, options: { mcpUrl?: string } = {}): Promise<AtlassianService> {
+  static async open(dir: string, options: { mcpUrl?: string; toolsDir?: string } = {}): Promise<AtlassianService> {
     const [store, vault, policy, requests] = await Promise.all([AccountStore.open(dir), Vault.open({ dir, plugin: PLUGIN_ID }), PolicyStore.open(dir), SecretRequests.open(dir)])
-    const service = new AtlassianService(dir, store, vault, policy, requests, options.mcpUrl ?? DEFAULT_MCP)
+    const service = new AtlassianService(dir, store, vault, policy, requests, options.mcpUrl ?? DEFAULT_MCP, options.toolsDir)
     await service.refreshRedactor()
     vault.onChange(() => { service.#redactorStale = true })
     store.onChange(() => { service.#mcp.clear(); service.#catalog.clear() })

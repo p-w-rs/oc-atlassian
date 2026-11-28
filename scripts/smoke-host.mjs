@@ -39,6 +39,10 @@ if (process.argv.includes("--snapshot")) {
   await verifyRelease(pluginPath)
   console.log(`Using snapshot ${pluginPath}`)
 }
+// The plugin's own curl, from the loaded copy's tools/ (what the installer does), shared with the tests.
+const { ToolEnv } = await import("../plugin/toolenv.ts")
+const toolsDir = path.join(root, ".local", "test-tools")
+await new ToolEnv({ plugin: "oc-atlassian", manifestDir: path.join(pluginPath, "tools"), dir: toolsDir }).ensure(line => console.log(line))
 
 const calls = [
   { name: "atlassian_account_upsert", input: { id: "work", site: atlassian.site, label: "Work site" } },
@@ -86,7 +90,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
 await writeFile(path.join(home, "config", "opencode", "opencode.json"), JSON.stringify({
   $schema: "https://opencode.ai/config.json", model: "probe/probe",
-  plugins: [{ package: pluginPath, options: { mcpUrl: atlassian.mcpUrl } }],
+  plugins: [{ package: pluginPath, options: { mcpUrl: atlassian.mcpUrl, toolsDirectory: toolsDir } }],
   providers: { probe: {
     package: "@opencode/ai/providers/openai-compatible",
     settings: { baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKey: "synthetic-not-a-secret" },

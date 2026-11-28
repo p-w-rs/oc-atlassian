@@ -1,19 +1,28 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtemp, rm } from "node:fs/promises"
+import { execFile } from "node:child_process"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import type { Plugin } from "@opencode/plugin"
 import { PolicyStore, Vault } from "oc-secure-kit"
 import plugin, { createPlugin, parseOptions, PLUGIN_ID } from "./index.js"
 import { createAdmin } from "./admin.js"
 import { startFakeAtlassian, type FakeAtlassian } from "./testatlassian.js"
 import type { AtlassianService } from "./service.js"
+import { ToolEnv } from "./toolenv.js"
 
 const API_TOKEN = "ATATT-fake-api-token-0123456789"
 const dirs: string[] = []
 let fake: FakeAtlassian
-before(async () => { fake = await startFakeAtlassian({ apiToken: API_TOKEN, email: "me@acme.example" }) })
+/** The plugin's own curl, installed once per tools version and shared by the test runs. */
+const TOOLS_DIR = fileURLToPath(new URL("../.local/test-tools/", import.meta.url))
+const tools = () => new ToolEnv({ plugin: "oc-atlassian", manifestDir: fileURLToPath(new URL("../tools/", import.meta.url)), dir: TOOLS_DIR })
+before(async () => {
+  await tools().ensure(line => console.log(line))
+  fake = await startFakeAtlassian({ apiToken: API_TOKEN, email: "me@acme.example" })
+})
 after(async () => { await fake.stop(); await Promise.all(dirs.map(dir => rm(dir, { recursive: true, force: true }))) })
 
 type Effect = "allow" | "ask" | "deny"
@@ -31,7 +40,7 @@ async function host(reply: "approve" | "reject" = "approve", options: Record<str
   const registration = (list: unknown[], item: unknown) => { list.push(item); return { dispose: async () => { const i = list.indexOf(item); if (i >= 0) list.splice(i, 1) } } }
   const rebuild = () => { tools.clear(); for (const transform of transforms) transform({ add: (tool: Tool) => tools.set(tool.name, tool) }) }
   const ctx = {
-    options: { dataDirectory: dir, mcpUrl: fake.mcpUrl, ...options },
+    options: { dataDirectory: dir, toolsDirectory: TOOLS_DIR, mcpUrl: fake.mcpUrl, ...options },
     session: { get: async () => ({ parentID: undefined }) },
     permission: {
       hook: async (_: string, callback: any) => registration(hooks.evaluate, callback),
@@ -89,6 +98,8 @@ test("identity, tools, skill, and safe failure", async () => {
   const broken = await host("approve", { dataDirectory: "relative" })
   assert.equal(broken.tools.size, 0)
   assert.throws(() => parseOptions({ mcpUrl: "ftp://x" }), /http/)
+  assert.throws(() => parseOptions({ toolsDirectory: "rel" }), /toolsDirectory must be an absolute path/)
+  assert.deepEqual(parseOptions({ toolsDirectory: "/x/tools" }), { toolsDirectory: "/x/tools" })
 })
 
 test("browser sign-in with a public client (no secret), then discovery", async () => {
@@ -98,7 +109,7 @@ test("browser sign-in with a public client (no secret), then discovery", async (
   const work = list.accounts[0]
   assert.equal(work.signedInAs, "Test Person")
   assert.deepEqual(work.products, { jira: "read-write", confluence: "read-write" })
-  assert.equal(work.agentActions, 8)
+  assert.equal(work.agentActions, 10)
   assert.doesNotMatch(JSON.stringify(list), /access_token|refresh/, "tokens never reach the agent")
   await new Promise(r => setTimeout(r, 20))
   assert.match(h.tools.get("atlassian_list")!.description, /work: https:\/\/acme\.atlassian\.net — Test Person; browser sign-in, agent actions; jira read-write/)
@@ -121,6 +132,29 @@ test("find and run actions; cloudId is filled in; output masks tokens", async ()
   assert.deepEqual(h.prompts, [], "reads and writes allowed by default")
   await assert.rejects(h.call("atlassian_run", { action: "createJiraIsue", arguments: {} }), /Did you mean: createJiraIssue/)
   await assert.rejects(h.call("atlassian_run", { action: "getJiraIssue", arguments: { issueIdOrKey: "NOPE-9" } }), /getJiraIssue failed: Issue does not exist/)
+})
+
+test("attachment actions return commands that run the plugin's own curl, which moves the bytes", async () => {
+  const h = await host()
+  try {
+    await h.signedIn()
+    const curl = (await tools().bin("curl"))!
+    const work = await mkdtemp(join(tmpdir(), "oca-files-")); dirs.push(work)
+    // The agent's shell may have no curl at all: only the OS folders on PATH. (Asynchronous: the fake runs in this process.)
+    const sh = (command: string) => new Promise<string>((resolve, reject) => execFile("/bin/sh", ["-c", command], { cwd: work, env: { PATH: "/usr/bin:/bin", HOME: work }, encoding: "utf8", timeout: 30_000 }, (error, stdout, stderr) => error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(stdout)))
+    const down = await h.call("atlassian_run", { action: "downloadJiraIssueAttachment", arguments: { attachmentId: "att-1", outputPath: "./shot one.png" } })
+    assert.ok(down.data.downloadCommand.startsWith(`'${curl}' --location '`), down.data.downloadCommand)
+    assert.equal(down.data.outputPath, "./shot one.png", "the rest of the answer is unchanged")
+    await sh(down.data.downloadCommand)
+    assert.equal(await readFile(join(work, "shot one.png"), "latin1"), "PNG-BYTES-\u0000\u0001-end")
+    // Upload: phase 1 returns the command, running it delivers the file, phase 2 attaches it.
+    await writeFile(join(work, "report.pdf"), "%PDF-1.7 report")
+    const up = await h.call("atlassian_run", { action: "uploadAttachmentToJiraIssue", arguments: { issueIdOrKey: "ACME-1", filePath: join(work, "report.pdf") } })
+    assert.ok(up.data.uploadCommand.startsWith(`'${curl}' -sS -X POST `), up.data.uploadCommand)
+    const fileId = JSON.parse(await sh(up.data.uploadCommand)).data.id
+    assert.equal(fake.uploads.get("report.pdf")?.toString(), "%PDF-1.7 report")
+    assert.deepEqual((await h.call("atlassian_run", { action: "uploadAttachmentToJiraIssue", arguments: { issueIdOrKey: "ACME-1", fileId } })).data, { attached: fileId, issue: "ACME-1" })
+  } finally { await h.cleanup() }
 })
 
 test("permissions: delete asks, deny refuses, per agent", async () => {

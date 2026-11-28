@@ -64,7 +64,9 @@ workaround.
   `createJiraIssueRemoteIssueLink`.
 - Worklogs: `addOrEditJiraIssueWorklog`, `timeSpent` like `1h 30m`, `started` like `2026-01-01T09:00:00.000+0000`.
 - Attachments: `uploadAttachmentToJiraIssue` is two-phase (call with `filePath`, run the returned `uploadCommand` in
-  the shell, call again with the `fileId`); `downloadJiraIssueAttachment` returns a `downloadCommand` to run.
+  the shell, call again with the `fileId`); `downloadJiraIssueAttachment` returns a `downloadCommand` to run. Run these
+  commands exactly as returned: they start with the plugin's own curl (an absolute path), so nothing needs installing.
+  Their URLs are short-lived; run them promptly.
 
 ### Agile
 - Boards (`listJiraBoards`), sprints (`listJiraBoardSprints`, `getJiraBoardSprintData` — by name, active by default),
@@ -93,7 +95,8 @@ workaround.
 - Comments: `createConfluenceComment`; resolve (`updateConfluenceCommentResolution`) rather than delete.
 - Moving, archiving, restricting and permission changes affect other people — confirm first.
 - `getConfluenceContentDescendants` for page trees; `diffConfluenceContentVersions` to show what changed;
-  attachments via `createConfluenceAttachment`/`downloadConfluenceAttachment` (they return a curl command to run).
+  attachments via `createConfluenceAttachment`/`downloadConfluenceAttachment` (they return a command to run as given;
+  it uses the plugin's own curl).
 
 ## REST (token accounts)
 

@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin"
 import { readFile } from "node:fs/promises"
+import { isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
 import { installRedaction, PermissionBridge, pluginDataDir, SECURE_KIT_VERSION, sessionRoots, type PermissionHost } from "oc-secure-kit"
 import { createAdmin } from "./admin.js"
@@ -15,13 +16,19 @@ export interface AtlassianOptions {
   readonly dataDirectory?: string
   /** Atlassian agent-interface (MCP) URL; default https://mcp.atlassian.com/v2/mcp. For tests. */
   readonly mcpUrl?: string
+  /** Absolute path for the plugin's own curl; default `<dataDirectory>/tools`. */
+  readonly toolsDirectory?: string
 }
 
 export function parseOptions(raw: unknown): AtlassianOptions {
   const options = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>
   for (const key of ["dataDirectory", "mcpUrl"]) if (options[key] !== undefined && typeof options[key] !== "string") throw new Error(`${PLUGIN_ID}: ${key} must be a string`)
   if (options.mcpUrl !== undefined && !/^https?:\/\//.test(options.mcpUrl as string)) throw new Error(`${PLUGIN_ID}: mcpUrl must be an http(s) URL`)
-  return { ...(options.dataDirectory !== undefined && { dataDirectory: options.dataDirectory as string }), ...(options.mcpUrl !== undefined && { mcpUrl: options.mcpUrl as string }) }
+  if (options.toolsDirectory !== undefined && (typeof options.toolsDirectory !== "string" || !isAbsolute(options.toolsDirectory))) throw new Error(`${PLUGIN_ID}: toolsDirectory must be an absolute path`)
+  return {
+    ...(options.dataDirectory !== undefined && { dataDirectory: options.dataDirectory as string }), ...(options.mcpUrl !== undefined && { mcpUrl: options.mcpUrl as string }),
+    ...(options.toolsDirectory !== undefined && { toolsDirectory: options.toolsDirectory as string }),
+  }
 }
 
 const SKILL = fileURLToPath(new URL("../skill/SKILL.md", import.meta.url))
@@ -36,8 +43,10 @@ export function createPlugin(): Plugin.Plugin {
       const cleanup = async () => { await Promise.allSettled(registrations.splice(0).reverse().map(async item => item.dispose())) }
       try {
         const options = parseOptions(ctx.options)
-        const service = await AtlassianService.open(pluginDataDir(PLUGIN_ID, options.dataDirectory), { ...(options.mcpUrl && { mcpUrl: options.mcpUrl }) })
+        const service = await AtlassianService.open(pluginDataDir(PLUGIN_ID, options.dataDirectory), { ...(options.mcpUrl && { mcpUrl: options.mcpUrl }), ...(options.toolsDirectory && { toolsDir: options.toolsDirectory }) })
         registrations.push({ dispose: () => service.dispose() })
+        // The installer sets up the plugin's own curl; this repairs a missing one and removes old versions.
+        void service.tools.ensure().then(() => service.tools.prune()).catch(error => warn("could not install its own curl", error))
         const root = sessionRoots(async sessionID => (await ctx.session.get({ sessionID: sessionID as never })).parentID ?? undefined)
         const bridge = new PermissionBridge({ plugin: PLUGIN_ID, policy: service.policy, fallback: defaultEffect, root })
         registrations.push(await bridge.install(ctx.permission as unknown as PermissionHost))

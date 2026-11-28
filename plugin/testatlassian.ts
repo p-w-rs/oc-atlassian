@@ -12,6 +12,8 @@ export interface FakeAtlassian {
   approve(authorizeUrl: string): Promise<void>
   readonly calls: { name: string; args: Record<string, unknown> }[]
   readonly rest: { method: string; path: string; auth: string }[]
+  /** Bytes the attachment upload command delivered, by file name. */
+  readonly uploads: Map<string, Buffer>
   /** Makes the current access tokens expire (to exercise refresh). */
   expireTokens(): void
   stop(): Promise<void>
@@ -28,6 +30,11 @@ export async function startFakeAtlassian(options: { apiToken?: string; email?: s
   const calls: FakeAtlassian["calls"] = []
   const rest: FakeAtlassian["rest"] = []
   const issues = new Map<string, { key: string; summary: string; status: string }>([["ACME-1", { key: "ACME-1", summary: "First issue", status: "To Do" }]])
+  // Attachments: like Atlassian's media service, the actions return a curl command with a short-lived URL.
+  const media = new Map<string, Buffer>([["att-1", Buffer.from("PNG-BYTES-\u0000\u0001-end")]])
+  const uploads = new Map<string, Buffer>()
+  const mediaTokens = new Set<string>()
+  const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`
   let base = ""
   const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", ...headers }); res.end(JSON.stringify(body))
@@ -43,6 +50,8 @@ export async function startFakeAtlassian(options: { apiToken?: string; email?: s
     { name: "getJiraIssue", description: "Get a Jira issue", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" } }, required: ["cloudId", "issueIdOrKey"] } },
     { name: "createJiraIssue", description: "Create a Jira issue", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, projectKey: { type: "string" }, summary: { type: "string" } }, required: ["cloudId", "projectKey", "summary"] } },
     { name: "transitionJiraIssue", description: "Transition an issue", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" }, transition: { type: "object" } } } },
+    { name: "downloadJiraIssueAttachment", description: "Get a short-lived download URL for a Jira attachment and return a local downloadCommand.", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, attachmentId: { type: "string" }, outputPath: { type: "string" } }, required: ["cloudId", "attachmentId"] } },
+    { name: "uploadAttachmentToJiraIssue", description: "Attach a local file to a Jira issue (two phases: uploadCommand, then fileId).", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, issueIdOrKey: { type: "string" }, filePath: { type: "string" }, fileId: { type: "string" } }, required: ["cloudId", "issueIdOrKey"] } },
     { name: "archiveConfluenceContent", description: "Archive a Confluence page", inputSchema: { type: "object", properties: { cloudId: { type: "string" }, contentId: { type: "string" } } } },
   ]
   const text = (value: unknown) => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] })
@@ -94,10 +103,37 @@ export async function startFakeAtlassian(options: { apiToken?: string; email?: s
         else if (name === "getAccessibleAtlassianResources") result = text({ data: { resources: [{ cloudId, url: site, products: [{ id: "jira", access: "read-write" }, { id: "confluence", access: "read-write" }] }] } })
         else if (name === "searchJiraIssuesUsingJql") result = text({ issues: [...issues.values()], jql: args.jql })
         else if (name === "getJiraIssue") result = issues.has(args.issueIdOrKey) ? text(issues.get(args.issueIdOrKey)) : { ...text("Issue does not exist"), isError: true }
+        else if (name === "downloadJiraIssueAttachment") {
+          const token = randomBytes(8).toString("hex"); mediaTokens.add(token)
+          const link = `${base}/media/${args.attachmentId}/binary?token=${token}&dl=true`, out = String(args.outputPath ?? "./attachment.bin")
+          result = media.has(String(args.attachmentId))
+            ? text({ data: { attachmentId: args.attachmentId, downloadUrl: link, outputPath: out, downloadCommand: `curl --location ${quote(link)} --output ${quote(out)}`, instructions: "Run downloadCommand from your local shell to save the file to outputPath." } })
+            : { ...text("Attachment not found"), isError: true }
+        } else if (name === "uploadAttachmentToJiraIssue" && !args.fileId) {
+          const token = randomBytes(8).toString("hex"); mediaTokens.add(token)
+          result = text({ data: { uploadCommand: `curl -sS -X POST -F ${quote(`file=@${args.filePath}`)} ${quote(`${base}/media/upload?token=${token}`)}`, instructions: "Run uploadCommand from your shell, then call again with the fileId it prints." } })
+        } else if (name === "uploadAttachmentToJiraIssue") result = text({ data: { attached: args.fileId, issue: args.issueIdOrKey } })
         else if (name === "createJiraIssue") { const key = `${args.projectKey}-${issues.size + 1}`; issues.set(key, { key, summary: args.summary, status: "To Do" }); result = text({ key }) }
         else result = text({ ok: true })
       } else return send(res, 200, { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "method not found" } })
       res.writeHead(200, { "content-type": "text/event-stream" }); res.end(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n\n`); return
+    }
+    if (path.startsWith("/media/")) {
+      if (!mediaTokens.has(url.searchParams.get("token") ?? "")) return send(res, 403, { error: "bad token" })
+      if (path === "/media/upload" && req.method === "POST") {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        const body = Buffer.concat(chunks)
+        const boundary = /boundary=(.+)$/.exec(req.headers["content-type"] ?? "")?.[1]
+        const part = boundary ? body.toString("latin1").split(`--${boundary}`).find(chunk => /name="file"/.test(chunk)) : undefined
+        const name = part ? /filename="([^"]*)"/.exec(part)?.[1] ?? "file" : "file"
+        if (part) uploads.set(name, Buffer.from(part.slice(part.indexOf("\r\n\r\n") + 4, -2), "latin1"))
+        return send(res, 200, { data: { id: `file-${uploads.size}` } })
+      }
+      const one = /^\/media\/([^/]+)\/binary$/.exec(path)
+      const bytes = one ? media.get(one[1]!) : undefined
+      if (!bytes) return send(res, 404, { error: "not found" })
+      res.writeHead(200, { "content-type": "application/octet-stream" }); res.end(bytes); return
     }
     if (path.startsWith("/rest/") || path.startsWith("/wiki/")) {
       const auth = req.headers.authorization ?? ""
@@ -117,7 +153,7 @@ export async function startFakeAtlassian(options: { apiToken?: string; email?: s
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve))
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   return {
-    base, mcpUrl: `${base}/v2/mcp`, site, cloudId, calls, rest,
+    uploads, base, mcpUrl: `${base}/v2/mcp`, site, cloudId, calls, rest,
     async approve(authorizeUrl) {
       const redirect = await fetch(authorizeUrl, { redirect: "manual" })
       const location = redirect.headers.get("location")

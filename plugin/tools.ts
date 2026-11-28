@@ -1,6 +1,6 @@
 import type { ToolContext } from "@opencode/plugin/promise/tool"
 import type { McpToolInfo as ToolInfo } from "oc-secure-kit"
-import { API_TOKEN, capabilityOf, classifyAction, classifyRest, mergeAccount, normalizeAccount, validAccountId, type Account, type Discovery } from "./model.js"
+import { API_TOKEN, capabilityOf, classifyAction, classifyRest, mergeAccount, normalizeAccount, returnsCurl, validAccountId, withOwnCurl, type Account, type Discovery } from "./model.js"
 import type { AtlassianService } from "./service.js"
 
 export const TOOL_NAMES = [
@@ -132,6 +132,12 @@ export function createTools(service: AtlassianService): ToolDefinition[] {
         await check(context, capabilityOf(classifyAction(tool.name)), account.id, { action: tool.name, arguments: summarize(input.arguments ?? {}), site: account.site })
         const result = await service.mcp(account).call(tool.name, args)
         if (result.isError) throw new Error(`${tool.name} failed: ${clip(result.text)}`)
+        // Attachment actions return a curl command to run: it runs the plugin's own curl (waiting briefly for a first install).
+        if (returnsCurl(result.text)) {
+          const curl = await service.tools.binWhenReady("curl", 20_000).catch(() => undefined)
+          if (curl) return { content: clip(withOwnCurl(result.text, curl)) }
+          return { content: clip(`${result.text}\n[oc-atlassian] Its own curl is still being installed (one time); the command above uses the curl on this computer, if any.`) }
+        }
         return { content: clip(result.text || "(no output)") }
       },
     },

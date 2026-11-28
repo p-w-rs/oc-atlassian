@@ -91,7 +91,7 @@ if (command === "start") {
   })
   await new Promise(resolve => provider.listen(0, "127.0.0.1", resolve))
   await writeFile(path.join(profile, "config/opencode/opencode.json"), JSON.stringify({
-    $schema: "https://opencode.ai/config.json", model: "probe/probe", plugins: [root],
+    $schema: "https://opencode.ai/config.json", model: "probe/probe", plugins: [{ package: root, options: { toolsDirectory: path.join(root, ".local", "test-tools") } }],
     providers: { probe: { package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: `http://127.0.0.1:${provider.address().port}/v1`, apiKey: "synthetic" }, models: { probe: { limit: { context: 32000, output: 1024 }, capabilities: { tools: true, input: ["text"], output: ["text"] } } } } },
   }, null, 2))
   const env = envFor(profile)

@@ -1,6 +1,6 @@
 {
   "name": "oc-atlassian",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -32,7 +32,8 @@
     "npm-shrinkwrap.json",
     "tsconfig.json",
     "vite.config.ts",
-    "skill"
+    "skill",
+    "tools"
   ],
   "engines": {
     "node": ">=24"
