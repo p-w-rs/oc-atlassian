@@ -41,6 +41,12 @@ is editable in the GUI (`/atlassian`, the Review-pane **+** menu, or
 **Settings → Atlassian**); **Allow always** on a prompt writes allow.
 Atlassian's own permissions still apply.
 
+## In the terminal
+
+The OpenCode TUI has the same view: type `/atlassian` (or pick it in the command palette,
+Ctrl-P). It shows your Jira and Confluence accounts, browser sign-in or an API token, the default account, permissions, what agents are waiting for, and export and import. Secrets are typed into a masked field and go straight to the plugin,
+as in the desktop app; the agent only learns that they are set. The desktop app is unchanged.
+
 ## Install
 
 Requires the current [OpenCode](https://opencode.ai) (2.4.3; CLI or Desktop) and [Pixi](https://pixi.sh); macOS or Linux.
