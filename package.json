@@ -1,6 +1,6 @@
 {
   "name": "oc-atlassian",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -52,7 +52,7 @@
     "oc-secure-kit": "file:vendor/oc-secure-kit-1.0.2.tgz"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.5.1",
+    "@opencode/plugin": "2.6.7",
     "@opencode/plugin-gui": "npm:@opencode/plugin@2.6.7",
     "@types/node": "24.10.0",
     "solid-js": "1.9.18",
