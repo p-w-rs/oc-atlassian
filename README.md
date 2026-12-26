@@ -37,15 +37,16 @@ bulk or irreversible changes).
 Per account, for Jira, Confluence and other actions: read, create & edit,
 delete, admin; plus edit/remove account. Defaults allow reading and writing;
 deletes, admin changes, unknown writes and removing an account ask. Every cell
-is editable in the GUI (`/atlassian`, the Review-pane **+** menu, or
-**Settings → Atlassian**); **Allow always** on a prompt writes allow.
+is editable in the Atlassian tab of **Settings › Accounts**
+in the Desktop app, or with `/atlassian` in the terminal;
+**Allow always** on a prompt writes allow.
 Atlassian's own permissions still apply.
 
 ## In the terminal
 
 The OpenCode TUI has the same view: type `/atlassian` (or pick it in the command palette,
 Ctrl-P). It shows your Jira and Confluence accounts, browser sign-in or an API token, the default account, permissions, what agents are waiting for, and export and import. Secrets are typed into a masked field and go straight to the plugin,
-as in the desktop app; the agent only learns that they are set. The desktop app is unchanged.
+as in the desktop app; the agent only learns that they are set.
 
 ## Install
 
@@ -56,7 +57,9 @@ pixi exec git clone https://github.com/p-w-rs/oc-atlassian.git && cd oc-atlassia
 pixi run --locked install          # runs the tests, sets up its own tools, then installs a verified snapshot
 ```
 
-OpenCode picks up the change by itself (or use `/reload`). Then open **Settings → Atlassian** (or `/atlassian` in a session) and add an account, or from a terminal: `pixi run signin work --site acme.atlassian.net`.
+OpenCode picks up the change by itself (or use `/reload`).
+Then open **Settings › Accounts › Atlassian** (or
+`/atlassian` in a session) and add an account, or from a terminal: `pixi run signin work --site acme.atlassian.net`.
 Agents can also set things up for you when you ask.
 
 ```sh
